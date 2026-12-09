@@ -1523,6 +1523,23 @@ cAudioManager::ProcessPlayersVehicleEngine(cVehicleParams& params, CAutomobile *
 	gasPedalAudio = accelerationMultipler;
 	currentGear = params.m_pVehicle->m_nCurrentGear;
 
+	float velocityChangeForAudio = automobile->m_fVelocityChangeForAudio;
+#ifdef FIX_HIGH_FPS_BUGS
+	// velocityChangeForAudio is the speed sampled on the previous 30 Hz audio tick, and the "still accelerating"
+	// tests below compare the speed gained since then against fixed thresholds tuned for one 30 fps frame. At high
+	// FPS an audio tick spans 4 or 5 render frames (144/30 = 4.8), so the gain jittered around the 0.01 first-gear
+	// threshold and the accel sample stopped and restarted every tick when pulling away. Normalise the gain to one
+	// 30 fps frame of game time.
+	{
+		static uint32 lastSpeedSampleTime = 0;
+		uint32 now = CTimer::GetTimeInMilliseconds();
+		uint32 elapsed = now - lastSpeedSampleTime;
+		lastSpeedSampleTime = now;
+		if (elapsed > 0 && elapsed < 200)
+			velocityChangeForAudio = params.m_fVelocityChange - (params.m_fVelocityChange - velocityChangeForAudio) * ((1000.0f / 30.0f) / elapsed);
+	}
+#endif
+
 	switch (transmission->nDriveType)
 	{
 	case '4':
@@ -1568,7 +1585,7 @@ PlayCruising:
 				currentGear < params.m_pTransmission->nNumberOfGears - 1) {
 				nCruising = 0;
 			} else {
-				if (accelerateState < 220 || params.m_fVelocityChange + 0.001f < automobile->m_fVelocityChangeForAudio) {
+				if (accelerateState < 220 || params.m_fVelocityChange + 0.001f < velocityChangeForAudio) {
 					if (nCruising > 3)
 						nCruising--;
 				} else
@@ -1581,7 +1598,7 @@ PlayCruising:
 			}
 		} else {
 			if (accelerateState < 150 || automobile->m_nWheelsOnGround == 0 || automobile->bIsHandbrakeOn || lostTraction ||
-				currentGear < 2 && params.m_fVelocityChange - automobile->m_fVelocityChangeForAudio < 0.01f) { // here could be used abs
+				currentGear < 2 && params.m_fVelocityChange - velocityChangeForAudio < 0.01f) { // here could be used abs
 				if (automobile->m_nWheelsOnGround == 0 || automobile->bIsHandbrakeOn || lostTraction) {
 					if (automobile->m_nWheelsOnGround == 0 && automobile->m_nDriveWheelsOnGround > 0 ||
 						(automobile->bIsHandbrakeOn && !bHandbrakeOnLastFrame || lostTraction && !bLostTractionLastFrame) && automobile->m_nWheelsOnGround > 0)
