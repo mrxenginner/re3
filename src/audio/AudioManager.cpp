@@ -11,6 +11,9 @@
 #include "Camera.h"
 #include "World.h"
 #include "Entity.h"
+#ifdef FIX_HIGH_FPS_BUGS
+#include <chrono>
+#endif
 
 cAudioManager AudioManager;
 
@@ -125,7 +128,26 @@ cAudioManager::Service()
 		UpdateReflections();
 #endif
 		ServiceSoundEffects();
+#ifdef FIX_HIGH_FPS_BUGS
+		// The radio/music manager counts in calls (retune delay, post-cutscene ramp), tuned for one call per 30 fps
+		// frame, but Service() runs every render frame. Run it once per audio logical tick (whenever m_FrameCounter
+		// advanced in ServiceSoundEffects), with a real-clock fallback for loops where the counter doesn't advance
+		// (loading screens), and latch the radio buttons every frame so presses on frames in between aren't lost.
+		MusicManager.LatchRadioInput();
+		{
+			static uint32 lastMusicFrame = 0;
+			static double lastMusicService = 0.0;
+			const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+			if (m_FrameCounter != lastMusicFrame || now - lastMusicService > 0.1) {
+				lastMusicFrame = m_FrameCounter;
+				lastMusicService = now;
+				MusicManager.Service();
+				MusicManager.ClearLatchedRadioInput();
+			}
+		}
+#else
 		MusicManager.Service();
+#endif
 	}
 }
 

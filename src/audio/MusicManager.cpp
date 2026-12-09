@@ -450,6 +450,33 @@ cMusicManager::ResetTimers(uint32 time)
 	m_nResetTime = time;
 }
 
+#ifdef FIX_HIGH_FPS_BUGS
+// Radio button presses seen on any render frame since the last 30 Hz Service() (JustDown only lasts one render frame)
+static int32 gLatchedStationPresses = 0;
+static int32 gLatchedWheelPresses = 0;
+static bool8 gLatchedF9 = FALSE;
+
+void
+cMusicManager::LatchRadioInput()
+{
+	CPad *pad = CPad::GetPad(0);
+	if (pad->ChangeStationJustDown())
+		gLatchedStationPresses++;
+	else if (!pad->ArePlayerControlsDisabled() && (pad->GetMouseWheelDownJustDown() || pad->GetMouseWheelUpJustDown()))
+		gLatchedWheelPresses++;
+	if (ControlsManager.GetIsKeyboardKeyJustDown(rsF9))
+		gLatchedF9 = TRUE;
+}
+
+void
+cMusicManager::ClearLatchedRadioInput()
+{
+	gLatchedStationPresses = 0;
+	gLatchedWheelPresses = 0;
+	gLatchedF9 = FALSE;
+}
+#endif
+
 void
 cMusicManager::Service()
 {
@@ -540,9 +567,15 @@ cMusicManager::ServiceGameMode()
 			&& FindPlayerVehicle() != nil
 			&& !UsesPoliceRadio(FindPlayerVehicle())) {
 
+#ifdef FIX_HIGH_FPS_BUGS
+				if (gLatchedStationPresses > 0) {
+					gRetuneCounter = 30;
+					gNumRetunePresses += gLatchedStationPresses;
+#else
 				if (CPad::GetPad(0)->ChangeStationJustDown()) {
 					gRetuneCounter = 30;
 					gNumRetunePresses++;
+#endif
 					AudioManager.PlayOneShot(AudioManager.m_nFrontEndEntity, SOUND_FRONTEND_RADIO_CHANGE, 1.0f);
 					// This needs loop, and this is not the right place. Now done elsewhere.
 #ifndef FIX_BUGS
@@ -553,7 +586,11 @@ cMusicManager::ServiceGameMode()
 #endif
 				}
 #ifdef RADIO_SCROLL_TO_PREV_STATION
+#ifdef FIX_HIGH_FPS_BUGS
+				else if(gLatchedWheelPresses > 0) {
+#else
 				else if(!CPad::GetPad(0)->ArePlayerControlsDisabled() && (CPad::GetPad(0)->GetMouseWheelDownJustDown() || CPad::GetPad(0)->GetMouseWheelUpJustDown())) {
+#endif
 					int scrollNext = ControlsManager.GetControllerKeyAssociatedWithAction(VEHICLE_CHANGE_RADIO_STATION, MOUSE);
 					int scrollPrev = scrollNext == rsMOUSEWHEELUPBUTTON ? rsMOUSEWHEELDOWNBUTTON : scrollNext == rsMOUSEWHEELDOWNBUTTON ? rsMOUSEWHEELUPBUTTON : -1;
 
@@ -595,7 +632,11 @@ cMusicManager::ServiceGameMode()
 #ifdef GTA_PC
 		if (SampleManager.IsMP3RadioChannelAvailable()
 			&& m_nNextTrack != STREAMED_SOUND_RADIO_MP3_PLAYER
+#ifdef FIX_HIGH_FPS_BUGS
+			&& gLatchedF9)
+#else
 			&& ControlsManager.GetIsKeyboardKeyJustDown(rsF9))
+#endif
 		{
 			m_nPlayingTrack = m_nNextTrack;
 			m_nNextTrack = STREAMED_SOUND_RADIO_MP3_PLAYER;
