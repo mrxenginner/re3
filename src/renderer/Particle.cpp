@@ -800,6 +800,17 @@ void CParticle::Shutdown()
 	debug("CParticle shut down");
 }
 
+#ifdef FIX_HIGH_FPS_BUGS
+int32 CContinuousParticleEmitter::ms_nActive;
+
+bool CContinuousParticleEmitter::ms_bInFixedStep;
+
+bool CContinuousParticleEmitter::IsEmissionFrame(void)
+{
+	return ms_nActive <= 0 || ms_bInFixedStep || CTimer::GetSimFramesPassed() != 0;
+}
+#endif
+
 CParticle *CParticle::AddParticle(tParticleType type, CVector const &vecPos, CVector const &vecDir, CEntity *pEntity, float fSize, int32 nRotationSpeed, int32 nRotation, int32 nCurFrame, int32 nLifeSpan)
 {
 	CRGBA color(0, 0, 0, 0);
@@ -810,6 +821,11 @@ CParticle *CParticle::AddParticle(tParticleType type, CVector const &vecPos, CVe
 {
 	if ( CTimer::GetIsPaused() )
 		return NULL;
+
+#ifdef FIX_HIGH_FPS_BUGS
+	if ( !CContinuousParticleEmitter::IsEmissionFrame() )
+		return NULL;
+#endif
 
 #ifdef PC_PARTICLE
 	if ( ( type == PARTICLE_ENGINE_SMOKE
@@ -1052,6 +1068,16 @@ void CParticle::Update()
 	float fFricDeccel95 = pow(0.95f, CTimer::GetTimeStep());
 	float fFricDeccel96 = pow(0.96f, CTimer::GetTimeStep());
 	float fFricDeccel99 = pow(0.99f, CTimer::GetTimeStep());
+#ifdef FIX_HIGH_FPS_BUGS
+	// Size growth, fades, rotation and animation below were stepped once per frame, tuned for 30 fps, so particles grew,
+	// faded, spun and animated ~5x faster at 144 FPS. Step the counters once per 30 fps frame of game time and scale
+	// float growth by the time step.
+	const int32 nParticleFrames = CTimer::GetSimFramesPassed();
+	const float fParticleStep = CTimer::GetTimeStepFix();
+#define PARTICLE_FRAME_GATE && nParticleFrames != 0
+#else
+#define PARTICLE_FRAME_GATE
+#endif
 	
 	CParticleObject::UpdateAll();
 
@@ -1109,7 +1135,11 @@ void CParticle::Update()
 				}
 			}
 			
+#ifdef FIX_HIGH_FPS_BUGS
+			float size = particle->m_fSize + particle->m_fExpansionRate * fParticleStep;
+#else
 			float size = particle->m_fSize + particle->m_fExpansionRate;
+#endif
 			
 			if ( size < 0.0f )
 			{
@@ -1374,7 +1404,7 @@ void CParticle::Update()
 				}
 			}
 
-			if ( psystem->m_nFadeToBlackAmount != 0 )
+			if ( psystem->m_nFadeToBlackAmount != 0 PARTICLE_FRAME_GATE )
 			{
 				if ( particle->m_nFadeToBlackTimer >= psystem->m_nFadeToBlackTime )
 				{
@@ -1387,7 +1417,7 @@ void CParticle::Update()
 					++particle->m_nFadeToBlackTimer;
 			}
 
-			if ( psystem->m_nFadeAlphaAmount != 0 )
+			if ( psystem->m_nFadeAlphaAmount != 0 PARTICLE_FRAME_GATE )
 			{
 				if ( particle->m_nFadeAlphaTimer >= psystem->m_nFadeAlphaTime )
 				{
@@ -1407,7 +1437,7 @@ void CParticle::Update()
 					++particle->m_nFadeAlphaTimer;
 			}
 			
-			if ( psystem->m_nZRotationAngleChangeAmount != 0 )
+			if ( psystem->m_nZRotationAngleChangeAmount != 0 PARTICLE_FRAME_GATE )
 			{
 				if ( particle->m_nZRotationTimer >= psystem->m_nZRotationChangeTime )
 				{
@@ -1418,7 +1448,7 @@ void CParticle::Update()
 					++particle->m_nZRotationTimer;
 			}
 			
-			if ( psystem->m_fZRadiusChangeAmount != 0.0f )
+			if ( psystem->m_fZRadiusChangeAmount != 0.0f PARTICLE_FRAME_GATE )
 			{
 				if ( particle->m_nZRadiusTimer >= psystem->m_nZRadiusChangeTime )
 				{
@@ -1429,7 +1459,7 @@ void CParticle::Update()
 					++particle->m_nZRadiusTimer;
 			}
 
-			if ( psystem->m_nAnimationSpeed != 0 )
+			if ( psystem->m_nAnimationSpeed != 0 PARTICLE_FRAME_GATE )
 			{
 				if ( particle->m_nAnimationSpeedTimer > psystem->m_nAnimationSpeed )
 				{
@@ -1449,7 +1479,11 @@ void CParticle::Update()
 			
 			if ( particle->m_nRotationStep != 0 )
 			{
+#ifdef FIX_HIGH_FPS_BUGS
+				particle->m_nRotation += particle->m_nRotationStep * nParticleFrames;
+#else
 				particle->m_nRotation += particle->m_nRotationStep;
+#endif
 				
 				if ( particle->m_nRotation >= 360 )
 					particle->m_nRotation -= 360;

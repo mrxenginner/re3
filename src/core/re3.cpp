@@ -503,6 +503,11 @@ bool LoadINISettings()
 	ReadIniIfExists("Graphics", "AspectRatio", &FrontEndMenuManager.m_PrefsUseWideScreen);
 	ReadIniIfExists("Graphics", "VSync", &FrontEndMenuManager.m_PrefsVsyncDisp);
 	ReadIniIfExists("Graphics", "FrameLimiter", &FrontEndMenuManager.m_PrefsFrameLimiter);
+	{
+		int32 maxFps = RsGlobal.maxFPS;
+		if (ReadIniIfExists("Graphics", "MaxFPS", &maxFps))
+			RsGlobal.maxFPS = Max(1, maxFps);
+	}
 	ReadIniIfExists("Graphics", "Trails", &CMBlur::BlurOn);
 	ReadIniIfExists("General", "SkinFile", FrontEndMenuManager.m_PrefsSkinFile, 256);
 	ReadIniIfExists("Controller", "Method", &FrontEndMenuManager.m_ControlMethod);
@@ -605,6 +610,7 @@ void SaveINISettings()
 	StoreIni("Graphics", "AspectRatio", FrontEndMenuManager.m_PrefsUseWideScreen);
 	StoreIni("Graphics", "VSync", FrontEndMenuManager.m_PrefsVsyncDisp);
 	StoreIni("Graphics", "FrameLimiter", FrontEndMenuManager.m_PrefsFrameLimiter);
+	StoreIni("Graphics", "MaxFPS", (int32)RsGlobal.maxFPS);
 	StoreIni("Graphics", "Trails", CMBlur::BlurOn);
 	StoreIni("General", "SkinFile", FrontEndMenuManager.m_PrefsSkinFile, 256);
 	StoreIni("Controller", "Method", FrontEndMenuManager.m_ControlMethod);

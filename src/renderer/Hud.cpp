@@ -906,7 +906,13 @@ void CHud::Draw()
 				TimerOnLastFrame = true;
 
 				if (TimerFlashTimer) {
+#ifdef FIX_HIGH_FPS_BUGS
+					// flash for 50 frames at 30 fps: count logical frames, not render frames
+					TimerFlashTimer += CTimer::GetLogicalFramesPassed();
+					if (TimerFlashTimer > 50)
+#else
 					if (++TimerFlashTimer > 50)
+#endif
 						TimerFlashTimer = 0;
 				}
 
@@ -943,7 +949,12 @@ void CHud::Draw()
 				CounterOnLastFrame = true;
 
 				if (CounterFlashTimer) {
+#ifdef FIX_HIGH_FPS_BUGS
+					CounterFlashTimer += CTimer::GetLogicalFramesPassed();
+					if (CounterFlashTimer > 50)
+#else
 					if (++CounterFlashTimer > 50)
+#endif
 						CounterFlashTimer = 0;
 				}
 

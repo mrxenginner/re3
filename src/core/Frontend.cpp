@@ -6372,6 +6372,23 @@ CMenuManager::PrintController(void)
 		fMapSize *= z2; \
 	} while(0) \
 
+#ifdef FIX_HIGH_FPS_BUGS
+// held-key zoom: z2 raised to the number of 30 fps frames this frame represents
+#define ZOOM_STEP(x, y, in, step) \
+	do { \
+		if(fMapSize > SCREEN_HEIGHT * 3.0f && in) \
+			break; \
+		float z2 = Pow(in? 1.1f : 1.f/1.1f, step); \
+		fMapCenterX += (x - fMapCenterX) * (1.0f - z2); \
+		fMapCenterY += (y - fMapCenterY) * (1.0f - z2); \
+		\
+		if (fMapSize < SCREEN_HEIGHT / 2 && !in) \
+			break; \
+		\
+		fMapSize *= z2; \
+	} while(0)
+#endif
+
 void
 CMenuManager::PrintMap(void)
 {
@@ -6477,35 +6494,53 @@ CMenuManager::PrintMap(void)
 		}
 	}
 
+#ifdef FIX_HIGH_FPS_BUGS
+	// Keyboard/pad panning and held-key zoom were applied every frame, so their speed followed the menu frame rate
+	// (now the gameplay rate). Scale them to 30 fps frames of real time. Mouse drag and wheel notches are unchanged.
+	static uint32 lastMapFrame = 0;
+	const uint32 mapNow = CTimer::GetTimeInMillisecondsPauseMode();
+	const float mapStep = Clamp((float)(mapNow - lastMapFrame) / (1000.0f / 30.0f), 0.0f, 3.0f);
+	lastMapFrame = mapNow;
+#else
+	const float mapStep = 1.0f;
+#endif
 	if (CPad::GetPad(0)->GetLeftMouse()) {
 		fMapCenterX += m_nMousePosX - m_nMouseOldPosX;
 		fMapCenterY += m_nMousePosY - m_nMouseOldPosY;
 	} else if (CPad::GetPad(0)->GetLeft() || CPad::GetPad(0)->GetDPadLeft()) {
-		fMapCenterX += 15.0f;
+		fMapCenterX += 15.0f * mapStep;
 	} else if (CPad::GetPad(0)->GetRight() || CPad::GetPad(0)->GetDPadRight()) {
-		fMapCenterX -= 15.0f;
+		fMapCenterX -= 15.0f * mapStep;
 	} else if (CPad::GetPad(0)->GetLeftStickX()) {
-		fMapCenterX -= CPad::GetPad(0)->GetLeftStickX() / 128.0f * 20.0f;
+		fMapCenterX -= CPad::GetPad(0)->GetLeftStickX() / 128.0f * 20.0f * mapStep;
 	}
 
 	if (CPad::GetPad(0)->GetUp() || CPad::GetPad(0)->GetDPadUp()) {
-		fMapCenterY += 15.0f;
+		fMapCenterY += 15.0f * mapStep;
 	} else if (CPad::GetPad(0)->GetDown() || CPad::GetPad(0)->GetDPadDown()) {
-		fMapCenterY -= 15.0f;
+		fMapCenterY -= 15.0f * mapStep;
 	} else if (CPad::GetPad(0)->GetLeftStickY()) {
-		fMapCenterY -= CPad::GetPad(0)->GetLeftStickY() / 128.0f * 20.0f;
+		fMapCenterY -= CPad::GetPad(0)->GetLeftStickY() / 128.0f * 20.0f * mapStep;
 	}
 
 	if (CPad::GetPad(0)->GetMouseWheelDown() || CPad::GetPad(0)->GetPageDown() || CPad::GetPad(0)->GetRightShoulder2()) {
 		if (CPad::GetPad(0)->GetMouseWheelDown())
 			ZOOM(mapCrosshair.x, mapCrosshair.y, false);
 		else
+#ifdef FIX_HIGH_FPS_BUGS
+			ZOOM_STEP(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, false, mapStep);
+#else
 			ZOOM(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, false);
+#endif
 	} else if (CPad::GetPad(0)->GetMouseWheelUp() || CPad::GetPad(0)->GetPageUp() || CPad::GetPad(0)->GetRightShoulder1()) {
 		if (CPad::GetPad(0)->GetMouseWheelUp())
 			ZOOM(mapCrosshair.x, mapCrosshair.y, true);
 		else
+#ifdef FIX_HIGH_FPS_BUGS
+			ZOOM_STEP(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, true, mapStep);
+#else
 			ZOOM(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, true);
+#endif
 	}
 	
 	if (fMapCenterX - fMapSize > SCREEN_WIDTH / 2)
@@ -6566,6 +6601,7 @@ CMenuManager::PrintMap(void)
 }
 
 #undef ZOOM
+#undef ZOOM_STEP
 #endif
 
 // rowIdx 99999 returns total numbers of rows. otherwise it returns 0.

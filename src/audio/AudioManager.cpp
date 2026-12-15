@@ -11,6 +11,9 @@
 #include "Camera.h"
 #include "World.h"
 #include "Entity.h"
+#ifdef FIX_HIGH_FPS_BUGS
+#include <chrono>
+#endif
 
 cAudioManager AudioManager;
 
@@ -125,7 +128,26 @@ cAudioManager::Service()
 		UpdateReflections();
 #endif
 		ServiceSoundEffects();
+#ifdef FIX_HIGH_FPS_BUGS
+		// The radio/music manager counts in calls (retune delay, post-cutscene ramp), tuned for one call per 30 fps
+		// frame, but Service() runs every render frame. Run it once per audio logical tick (whenever m_FrameCounter
+		// advanced in ServiceSoundEffects), with a real-clock fallback for loops where the counter doesn't advance
+		// (loading screens), and latch the radio buttons every frame so presses on frames in between aren't lost.
+		MusicManager.LatchRadioInput();
+		{
+			static uint32 lastMusicFrame = 0;
+			static double lastMusicService = 0.0;
+			const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+			if (m_FrameCounter != lastMusicFrame || now - lastMusicService > 0.1) {
+				lastMusicFrame = m_FrameCounter;
+				lastMusicService = now;
+				MusicManager.Service();
+				MusicManager.ClearLatchedRadioInput();
+			}
+		}
+#else
 		MusicManager.Service();
+#endif
 	}
 }
 
@@ -539,6 +561,11 @@ cAudioManager::ServiceSoundEffects()
 		}
 		ClearActiveSamples();
 	}
+#ifdef FIX_HIGH_FPS_BUGS
+	// Prevent audio queues and entity interrogation from running faster than the 30 Hz game tick
+	if (CTimer::GetLogicalFramesPassed() != 0)
+#endif
+	{
 	m_nActiveQueue = m_nActiveQueue == 1 ? 0 : 1;
 	ProcessReverb();
 	ProcessSpecial();
@@ -553,9 +580,6 @@ cAudioManager::ServiceSoundEffects()
 	AdjustSamplesVolume();
 #endif
 	ProcessActiveQueues();
-#ifndef AUDIO_MSS
-	SampleManager.Service();
-#endif
 	for (int32 i = 0; i < m_sAudioScriptObjectManager.m_nScriptObjectEntityTotal; i++) {
 		cAudioScriptObject *object = (cAudioScriptObject *)m_asAudioEntities[m_sAudioScriptObjectManager.m_anScriptObjectEntityIndices[i]].m_pEntity;
 		delete object;
@@ -563,6 +587,10 @@ cAudioManager::ServiceSoundEffects()
 		DestroyEntity(m_sAudioScriptObjectManager.m_anScriptObjectEntityIndices[i]);
 	}
 	m_sAudioScriptObjectManager.m_nScriptObjectEntityTotal = 0;
+	}
+#ifndef AUDIO_MSS
+	SampleManager.Service();
+#endif
 }
 
 uint32
@@ -818,6 +846,15 @@ cAudioManager::AddReleasingSounds()
 	bool8 toProcess[44];
 #endif
 
+#ifdef FIX_HIGH_FPS_BUGS
+	// Releasing sounds are only processed on 30 Hz logical ticks (see ServiceSoundEffects), so fade them by
+	// logical frames. GetTimeStepFix() is the last render frame's step (~0.2 at 144 FPS), which made engine
+	// loop tails linger ~5x longer than at 30 FPS (e.g. bike engine still audible after getting off).
+	const float releaseStep = (float)Max(1u, CTimer::GetLogicalFramesPassed());
+#else
+	const float releaseStep = CTimer::GetTimeStepFix();
+#endif
+
 	uint8 queue = m_nActiveQueue == 0 ? 1 : 0;
 
 	for (uint8 i = 0; i < m_nRequestedCount[queue]; i++) {
@@ -889,20 +926,20 @@ cAudioManager::AddReleasingSounds()
 							sample.m_nEmittingVolumeChange = 1;
 #endif
 					}
-					if (sample.m_nVolume <= sample.m_nVolumeChange * CTimer::GetTimeStepFix()) {
+					if (sample.m_nVolume <= sample.m_nVolumeChange * releaseStep) {
 						sample.m_nFramesToPlay = 0;
 						continue;
 					}
-					sample.m_nVolume -= sample.m_nVolumeChange * CTimer::GetTimeStepFix();
+					sample.m_nVolume -= sample.m_nVolumeChange * releaseStep;
 #ifdef EXTERNAL_3D_SOUND
-					if (sample.m_nEmittingVolume <= sample.m_nEmittingVolumeChange * CTimer::GetTimeStepFix()) {
+					if (sample.m_nEmittingVolume <= sample.m_nEmittingVolumeChange * releaseStep) {
 						sample.m_nFramesToPlay = 0;
 						continue;
 					}
-					sample.m_nEmittingVolume -= sample.m_nEmittingVolumeChange * CTimer::GetTimeStepFix();
+					sample.m_nEmittingVolume -= sample.m_nEmittingVolumeChange * releaseStep;
 #endif
 				}
-				sample.m_nFramesToPlay -= CTimer::GetTimeStepFix();
+				sample.m_nFramesToPlay -= releaseStep;
 				if (sample.m_nFramesToPlay < 0)
 					sample.m_nFramesToPlay = 0;
 #else

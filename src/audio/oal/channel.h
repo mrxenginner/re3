@@ -22,6 +22,10 @@ class CChannel
 	ALint  LoopPoints[2];
 	ALint  LastProcessedOffset;
 	bool   bIs2D;
+#ifdef FIX_HIGH_FPS_BUGS
+	uint32 m_nStartMs;
+	enum { START_GRACE_MS = 50 };
+#endif
 public:
 	static int32 channelsThatNeedService;
 

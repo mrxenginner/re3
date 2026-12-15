@@ -29,12 +29,16 @@
 #include "IniFile.h"
 #include "CarCtrl.h"
 #include "Population.h"
+#include "framepacing.h"
 
 // Menu screens array is at the bottom of the file.
 
 #ifdef PC_MENU
 
 #ifdef CUSTOM_FRONTEND_OPTIONS
+
+#define FRAME_LIMIT_SELECTOR \
+	MENUACTION_CFO_DYNAMIC, "FEM_FRM", { new CCFODynamic(nil, nil, nil, FrameLimitDraw, FrameLimitButtonPress) },
 
 #if defined(IMPROVED_VIDEOMODE) && !defined(GTA_HANDHELD)
 	#define VIDEOMODE_SELECTOR MENUACTION_CFO_SELECT, "FEM_SCF", { new CCFOSelect((int8*)&FrontEndMenuManager.m_nPrefsWindowed, "VideoMode", "Windowed", screenModes, 2, true, ScreenModeAfterChange, true) },
@@ -104,9 +108,65 @@
 const char *filterNames[] = { "FEM_NON", "FEM_SIM", "FEM_NRM", "FEM_MOB" };
 const char *off_on[] = { "FEM_OFF", "FEM_ON" };
 
+static const int frameLimits[] = {30, 40, 50, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240};
+
+static wchar *
+FrameLimitDraw(bool *disabled, bool userHovering)
+{
+	(void)userHovering;
+	*disabled = false;
+	if (!CMenuManager::m_PrefsFrameLimiter)
+		return TheText.Get("FEM_OFF");
+
+	static wchar text[16];
+	char value[16];
+	snprintf(value, sizeof(value), "%d FPS", RsFramePacer::SanitizeLimit(RsGlobal.maxFPS));
+	AsciiToUnicode(value, text);
+	return text;
+}
+
+static void
+FrameLimitButtonPress(int8 action)
+{
+	if (action != FEOPTION_ACTION_LEFT && action != FEOPTION_ACTION_RIGHT && action != FEOPTION_ACTION_SELECT)
+		return;
+
+	const bool increase = action != FEOPTION_ACTION_LEFT;
+	if (!CMenuManager::m_PrefsFrameLimiter) {
+		RsGlobal.maxFPS = increase ? frameLimits[0] : frameLimits[ARRAY_SIZE(frameLimits) - 1];
+		CMenuManager::m_PrefsFrameLimiter = true;
+	} else {
+		const int current = RsFramePacer::SanitizeLimit(RsGlobal.maxFPS);
+		int next = 0;
+		if (increase) {
+			for (int i = 0; i < ARRAY_SIZE(frameLimits); i++) {
+				if (frameLimits[i] > current) {
+					next = frameLimits[i];
+					break;
+				}
+			}
+		} else {
+			for (int i = ARRAY_SIZE(frameLimits) - 1; i >= 0; i--) {
+				if (frameLimits[i] < current) {
+					next = frameLimits[i];
+					break;
+				}
+			}
+		}
+
+		if (next)
+			RsGlobal.maxFPS = next;
+		else
+			CMenuManager::m_PrefsFrameLimiter = false;
+	}
+	FrontEndMenuManager.SaveSettings();
+}
+
 void RestoreDefGraphics(int8 action) {
 	if (action != FEOPTION_ACTION_SELECT)
 		return;
+
+	RsGlobal.maxFPS = 30;
 
 	#ifdef PS2_ALPHA_TEST
 		gPS2alphaTest = false;
@@ -454,7 +514,7 @@ CMenuScreenCustom aScreens[MENUPAGES] = {
 		MENUACTION_DRAWDIST,	"FEM_LOD", { nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS },
 		DENSITY_SLIDERS
 		MENUACTION_FRAMESYNC,	"FEM_VSC", { nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS },
-		MENUACTION_FRAMELIMIT,	"FEM_FRM", { nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS },
+		FRAME_LIMIT_SELECTOR
 #ifndef EXTENDED_COLOURFILTER
 		MENUACTION_TRAILS,		"FED_TRA", { nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS },
 #endif
@@ -899,7 +959,7 @@ CMenuScreenCustom aScreens[MENUPAGES] = {
 		MENUACTION_WIDESCREEN,	"FED_WIS", { nil, SAVESLOT_NONE, MENUPAGE_GRAPHICS_SETTINGS },
 		VIDEOMODE_SELECTOR
 		MENUACTION_FRAMESYNC,	"FEM_VSC", { nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS },
-		MENUACTION_FRAMELIMIT,	"FEM_FRM", { nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS },
+		FRAME_LIMIT_SELECTOR
 		MULTISAMPLING_SELECTOR
 		ISLAND_LOADING_SELECTOR
 		DUALPASS_SELECTOR
